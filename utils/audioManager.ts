@@ -365,7 +365,7 @@ class AudioManager {
     ramp(this.sfxBus.gain, on ? VOICE_DUCK_SFX : 1);
   }
 
-  // ジングルが鳴っているか（こえモードは、鳴り終わるまで読みなおしを待つ）
+  // ジングルが鳴っているか（いまは使っていない。こえモードはジングルを待たずに読む）
   public isJinglePlaying() {
     return this.jinglesNow.size > 0;
   }

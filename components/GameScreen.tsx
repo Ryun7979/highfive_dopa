@@ -11,7 +11,7 @@ import { GaugeFxKind, playGaugeFx } from '../utils/gaugeFx';
 import { ARCADE_SECONDS, AWAKEN_COMBO, COMBO_CUTIN_EVERY, FEVER_GAIN_PER_KEY, FEVER_GAIN_PER_WORD, FEVER_LEVEL_MAX, FEVER_LOW, FEVER_MAX, FEVER_MISS_PENALTY, GAUGE_KEEP_ON_MISS, GAUGE_PER_KEY, GAUGE_PER_WORD, HINT_IDLE_MS, HINT_MISS_COUNT, LUCKY_RATE, REWARD_FEVER_LEVEL, feverDrainPerSec, feverMult, getComboTier, getFeverLevel, keyScore, wordScore } from '../utils/gameRules';
 import { DEFAULT_MODS, GameMods } from '../utils/skills';
 import { createHoldTimer } from '../utils/holdTimer';
-import { VOICE_FIRST_DELAY_MS, VOICE_NEXT_DELAY_MS, VOICE_REPEAT_MS, VOICE_REVEAL_MS, speakWord, stopVoice } from '../utils/voiceQuiz';
+import { VOICE_FIRST_DELAY_MS, VOICE_NEXT_DELAY_MS, VOICE_REPEAT_MS, VOICE_REVEAL_MS, speakWord, stopVoice, voiceLog } from '../utils/voiceQuiz';
 import EffectCanvas, { EffectHandle, RAINBOW } from './EffectCanvas';
 import DopaBackground from './DopaBackground';
 import Rabidopa, { RabidopaHandle } from './Rabidopa';
@@ -657,17 +657,25 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
   const handleCountEnd = useCallback(() => setCounting(false), []);
 
   // こえモード：問題が出たら文字を隠して読み上げる。正解するまで、読み終わるたびに
-  // VOICE_REPEAT_MS あけて読みなおす。ゲームが止まっているあいだとジングルの最中は待つ
+  // VOICE_REPEAT_MS あけて読みなおす。ゲームが止まっているあいだ（カットイン）だけ待つ。
+  // ジングルは待たない（待つと段階アップの直後に最大 1.5秒遅れた。ジングルは読み上げ中 0.6倍に下がる）
   useEffect(() => {
     if (!voice || !started || !currentWord) return;
     setTextHidden(true);
     let cancelled = false;
     let timer = 0;
     const text = currentWord.text;
+    voiceLog('word', { text, index: currentWordIndex });
+    let waitingFor = ''; // いま何を待っているか（変わったときだけ記録する）
     const schedule = (ms: number) => { timer = window.setTimeout(attempt, ms); };
     const attempt = () => {
       if (cancelled || gameRef.current.finished || wordDoneRef.current) return;
-      if (pausedAtRef.current !== 0 || audioManager.isJinglePlaying()) {
+      const reason = pausedAtRef.current !== 0 ? 'cutin' : '';
+      if (reason !== waitingFor) {
+        voiceLog(reason ? 'wait' : 'ready', { text, reason: reason || waitingFor });
+        waitingFor = reason;
+      }
+      if (reason) {
         schedule(300);
         return;
       }
