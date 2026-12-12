@@ -100,6 +100,8 @@ const BASE_THRESHOLDS: Record<Mode, number[]> = {
   practice: [0, 800, 1400, 2000, 2800, 4500],
   // B・A は、はじめての子（2秒に1打）でも ふつう で B に届く高さ
   arcade: [0, 400, 1200, 3000, 5000, 8000],
+  // こえモードは仮に れんしゅう と同じ（聞いてから打つぶん遅くなる。遊んでから調整）
+  voice: [0, 800, 1400, 2000, 2800, 4500],
 };
 
 // ∞ は「ほぼ届かない」演出用。FEVER を最後の段階（×16）まで続けたときだけ届く高さ。
@@ -120,6 +122,13 @@ const INFINITY_THRESHOLDS: Record<Mode, Record<Difficulty, number>> = {
     [Difficulty.MASTER]: 52000,
     [Difficulty.CONVERSATION]: 72000,
   },
+  voice: {
+    [Difficulty.EASY]: 2300,
+    [Difficulty.NORMAL]: 12000,
+    [Difficulty.HARD]: 38000,
+    [Difficulty.MASTER]: 80000,
+    [Difficulty.CONVERSATION]: 16000,
+  },
 };
 
 const DIFFICULTY_FACTOR: Record<Mode, Record<Difficulty, number>> = {
@@ -139,12 +148,20 @@ const DIFFICULTY_FACTOR: Record<Mode, Record<Difficulty, number>> = {
     [Difficulty.MASTER]: 0.65,
     [Difficulty.CONVERSATION]: 0.9,
   },
+  voice: {
+    [Difficulty.EASY]: 0.7,
+    [Difficulty.NORMAL]: 1,
+    [Difficulty.HARD]: 1.6,
+    [Difficulty.MASTER]: 2.4,
+    [Difficulty.CONVERSATION]: 1.2,
+  },
 };
 
 // 係数では合わない組み合わせは、ここに直接書く。
 // れんしゅう × かんたん は1問が 1〜3打で点の幅がせまいので、SS より上を届く高さにつめてある
 const FIXED_THRESHOLDS: Partial<Record<`${Mode}_${Difficulty}`, number[]>> = {
   [`practice_${Difficulty.EASY}`]: [0, 560, 980, 1400, 1700, 2000, 2300],
+  [`voice_${Difficulty.EASY}`]: [0, 560, 980, 1400, 1700, 2000, 2300],
 };
 
 export const getRankThresholds = (mode: Mode, difficulty: Difficulty): number[] =>

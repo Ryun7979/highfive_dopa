@@ -77,7 +77,7 @@ const App: React.FC = () => {
         }
         return next;
       });
-      if (mode === 'practice') playedWordsRef.current.add(word.text);
+      if (mode !== 'arcade') playedWordsRef.current.add(word.text);
     }
   };
 

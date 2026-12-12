@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, memo } from 'react';
 import { GameStats, WordDefinition, Difficulty, Mode } from '../types';
 import { TOTAL_QUESTIONS } from '../constants';
-import { Flame, Loader2, LogOut } from 'lucide-react';
+import { Flame, Loader2, LogOut, Volume2 } from 'lucide-react';
 import { KeyboardHint } from './KeyboardHint';
 import { parseKanaToMora, Mora } from '../utils/romajiUtils';
 import { audioManager } from '../utils/audioManager';
@@ -11,6 +11,7 @@ import { GaugeFxKind, playGaugeFx } from '../utils/gaugeFx';
 import { ARCADE_SECONDS, AWAKEN_COMBO, COMBO_CUTIN_EVERY, FEVER_GAIN_PER_KEY, FEVER_GAIN_PER_WORD, FEVER_LEVEL_MAX, FEVER_LOW, FEVER_MAX, FEVER_MISS_PENALTY, GAUGE_KEEP_ON_MISS, GAUGE_PER_KEY, GAUGE_PER_WORD, HINT_IDLE_MS, HINT_MISS_COUNT, LUCKY_RATE, REWARD_FEVER_LEVEL, feverDrainPerSec, feverMult, getComboTier, getFeverLevel, keyScore, wordScore } from '../utils/gameRules';
 import { DEFAULT_MODS, GameMods } from '../utils/skills';
 import { createHoldTimer } from '../utils/holdTimer';
+import { VOICE_FIRST_DELAY_MS, VOICE_NEXT_DELAY_MS, VOICE_REPEAT_MS, VOICE_SHOW_MS, speakWord, stopVoice } from '../utils/voiceQuiz';
 import EffectCanvas, { EffectHandle, RAINBOW } from './EffectCanvas';
 import DopaBackground from './DopaBackground';
 import Rabidopa, { RabidopaHandle } from './Rabidopa';
@@ -166,6 +167,11 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
   const [pausedAt, setPausedAt] = useState(0);
   const pendingNextRef = useRef(false); // 止まっているあいだに打ち終えた単語がある
   const nextWordRef = useRef<() => void>(() => {});
+  // こえモード（問題を読み上げ、文字はすぐ消える）
+  const voice = mode === 'voice';
+  const [textHidden, setTextHidden] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const wordDoneRef = useRef(false); // 打ち終えた単語は、次の問題が出るまで読みなおさない
   const fxTimersRef = useRef<number[]>([]);
   const popupIdRef = useRef(0);
   const [cutin, setCutin] = useState<CutIn | null>(null);
@@ -563,6 +569,7 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
   // 単語読み込み
   const loadWord = useCallback((word: WordDefinition) => {
     setCurrentWord(word);
+    wordDoneRef.current = false;
     const parsed = parseKanaToMora(word.text, word.romaji);
     if (!parsed) return;
 
@@ -647,6 +654,41 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
 
   const handleCountEnd = useCallback(() => setCounting(false), []);
 
+  // こえモード：問題が出たら読み上げ、文字は VOICE_SHOW_MS で消す。正解するまで、読み終わるたびに
+  // VOICE_REPEAT_MS あけて読みなおす。ゲームが止まっているあいだとジングルの最中は待つ
+  useEffect(() => {
+    if (!voice || !started || !currentWord) return;
+    setTextHidden(false);
+    let cancelled = false;
+    let timer = 0;
+    const hideTimer = window.setTimeout(() => setTextHidden(true), VOICE_SHOW_MS);
+    const text = currentWord.text;
+    const schedule = (ms: number) => { timer = window.setTimeout(attempt, ms); };
+    const attempt = () => {
+      if (cancelled || gameRef.current.finished || wordDoneRef.current) return;
+      if (pausedAtRef.current !== 0 || audioManager.isJinglePlaying()) {
+        schedule(300);
+        return;
+      }
+      speakWord(
+        text,
+        () => {
+          setSpeaking(false);
+          if (!cancelled) schedule(VOICE_REPEAT_MS);
+        },
+        () => setSpeaking(true),
+      );
+    };
+    schedule(currentWordIndex === 0 ? VOICE_FIRST_DELAY_MS : VOICE_NEXT_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      clearTimeout(hideTimer);
+      stopVoice();
+      setSpeaking(false);
+    };
+  }, [voice, started, currentWord, currentWordIndex]);
+
   // BGM はプレイ中だけ鳴らす
   useEffect(() => {
     if (!started) return;
@@ -722,6 +764,7 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
     const g = gameRef.current;
     if (g.finished) return;
     g.finished = true;
+    stopVoice();
     timers.bonus.clear();
     audioManager.setBgmRate(1);
     audioManager.stopBgm();
@@ -767,7 +810,7 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
   // 単語の進行
   const nextWord = useCallback(() => {
     const nextIndex = currentWordIndex + 1;
-    if (mode === 'practice' && nextIndex >= TOTAL_QUESTIONS) {
+    if (mode !== 'arcade' && nextIndex >= TOTAL_QUESTIONS) {
       finishGame();
       return;
     }
@@ -848,6 +891,8 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
   const advanceMora = useCallback((nextInputForState: string, isLookaheadSkip: boolean = false) => {
     const nextMoraIdx = currentMoraIndex + 1;
     if (nextMoraIdx >= moras.length) {
+      wordDoneRef.current = true;
+      if (voice) stopVoice();
       registerWordClear();
       setIsSuccess(true);
       setTimeout(() => {
@@ -876,7 +921,7 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
         updateHintKey(moras, nextMoraIdx, "");
       }
     }
-  }, [currentMoraIndex, moras, nextWord, updateHintKey, registerWordClear]);
+  }, [currentMoraIndex, moras, nextWord, updateHintKey, registerWordClear, voice]);
 
   // ミス処理（やさしめ：コンボは 0、ゲージは 4分の3 残る。FEVER 中はゲージが少し減り、空になれば FEVER が終わる）
   const handleMiss = useCallback(() => {
@@ -996,7 +1041,7 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
             </button>
             <div className="hx-tag px-4 py-1 md:px-5 md:py-2" style={{ '--edge': 'var(--lime)' } as React.CSSProperties}>
               <div className="hx-unskew text-center">
-                {mode === 'practice' ? (
+                {mode !== 'arcade' ? (
                   <>
                     <div className="text-xs md:text-sm text-neon-lime leading-none mb-1.5 md:mb-2.5">もんだい</div>
                     <div className="flex items-baseline justify-center">
@@ -1098,7 +1143,10 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
                         className={`text-white font-black ${fontClass} tracking-wider text-center break-keep leading-tight drop-shadow-[4px_4px_0px_rgba(0,0,0,0.5)] ${kanaSize} ${isGolden ? (calm ? 'hx-gold-text' : 'hx-gold-text-max') : isFever ? 'dopa-rainbow-text' : ''}`}
                         style={{ '--chars': currentWord.text.length } as React.CSSProperties}
                       >
-                        {currentWord.text}
+                        {voice && textHidden ? (
+                          // こえモード：文字が消えたあとは、スピーカーの絵（読んでいるあいだは光る）
+                          <Volume2 aria-label="きいて うってね" className={`inline-block w-[1em] h-[1em] ${speaking ? 'text-neon-cyan animate-pulse' : 'text-white/40'}`} strokeWidth={2.5} />
+                        ) : currentWord.text}
                       </div>
                       <div
                         className="flex flex-wrap justify-center gap-x-4 md:gap-x-6 px-8 py-6 rounded-3xl bg-white/5 border-4 border-neon-pink/70"
@@ -1109,7 +1157,9 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
                           const candidates = mora.romaji.map(r => r.toUpperCase());
                           const displayString = (idx === currentMoraIndex && candidates.find(c => c.startsWith(input))) || candidates[0];
                           const typedPart = idx < currentMoraIndex ? displayString : input;
-                          const untypedPart = idx < currentMoraIndex ? "" : displayString.substring(input.length);
+                          const rest = idx < currentMoraIndex ? "" : displayString.substring(input.length);
+                          // こえモードで文字が消えたあとは、まだ打っていない所を「・」1つにする（つづりを見せない）
+                          const untypedPart = voice && textHidden && rest ? "・" : rest;
 
                           return (
                              <div

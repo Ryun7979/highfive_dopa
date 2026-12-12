@@ -170,7 +170,7 @@ const ResultScreen: React.FC<ResultScreenProps> = ({ stats, rank, isNewBest, pre
 
   const tiles = [
     { label: 'MAX コンボ', value: `${stats.maxCombo}`, icon: Flame, edge: 'var(--orange)', text: 'text-neon-orange' },
-    stats.mode === 'practice'
+    stats.mode !== 'arcade'
       ? { label: 'タイム', value: `${seconds}s`, icon: Clock, edge: 'var(--cyan)', text: 'text-neon-cyan' }
       : { label: 'だけんすう', value: `${stats.correctChars}`, icon: Keyboard, edge: 'var(--cyan)', text: 'text-neon-cyan' },
     { label: 'せいかくさ', value: `${accuracy}%`, icon: CheckCircle, edge: 'var(--lime)', text: 'text-neon-lime' },
@@ -303,7 +303,7 @@ const ResultScreen: React.FC<ResultScreenProps> = ({ stats, rank, isNewBest, pre
                 </div>
               )}
               <div className="text-lg md:text-xl text-white/70 whitespace-nowrap">
-                {stats.mode === 'practice' ? 'れんしゅうモード' : 'アーケードモード'} / <span className="uppercase">{stats.difficulty}</span>
+                {stats.mode === 'practice' ? 'れんしゅうモード' : stats.mode === 'voice' ? 'こえモード' : 'アーケードモード'} / <span className="uppercase">{stats.difficulty}</span>
               </div>
             </div>
 

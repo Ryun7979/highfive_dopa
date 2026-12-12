@@ -1,6 +1,6 @@
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Star, Zap, Crown, Baby, MessageCircle, Volume2, Settings, SlidersHorizontal, Timer, ListChecks, Check, Lock, GitBranch, Coins, Gift, BookOpen, Flame } from 'lucide-react';
+import { Star, Zap, Crown, Baby, MessageCircle, Volume2, Settings, SlidersHorizontal, Timer, ListChecks, Ear, Check, Lock, GitBranch, Coins, Gift, BookOpen, Flame } from 'lucide-react';
 import { Difficulty, Mode } from '../types';
 import { audioManager, VolumeLevel } from '../utils/audioManager';
 import { EffectLevel, mutateSave } from '../utils/saveData';
@@ -8,6 +8,7 @@ import { ALL_CLEAR_COINS, currentStreak, getMission, refreshDaily } from '../uti
 import { GACHA_COST } from '../utils/gacha';
 import { expToNext } from '../utils/progression';
 import { isDifficultyUnlocked } from '../utils/skills';
+import { isVoiceModeAvailable } from '../utils/voiceQuiz';
 import DopaBackground from './DopaBackground';
 import FitScreen from './FitScreen';
 import EffectCanvas, { EffectHandle } from './EffectCanvas';
@@ -29,6 +30,8 @@ const TICKER = 'コンボを つなげ！ ★ FEVER を ねらえ！ ★ ノー�
 const TitleScreen: React.FC<TitleScreenProps> = ({ initialMode = 'practice', effectLevel = 'max', onStart, onOpenSettings, onOpenOptions, onOpenSkillTree, onOpenGacha, onOpenCollection }) => {
   const [volume, setVolume] = useState<VolumeLevel>(audioManager.getVolume());
   const [mode, setMode] = useState<Mode>(initialMode);
+  // こえモードを選べるか（ネットワークと日本語の声があるか）。null は調べているところ
+  const [voiceOk, setVoiceOk] = useState<boolean | null>(null);
   // 日付が変わっていたら、ここで今日のミッションに入れ替わる
   const [save] = useState(() => mutateSave(data => refreshDaily(data)));
   const { bests, player, skills, daily } = save;
@@ -48,6 +51,23 @@ const TitleScreen: React.FC<TitleScreenProps> = ({ initialMode = 'practice', eff
     return () => clearInterval(interval);
   }, [calm]);
 
+  // ネットワークがつながる・切れるたびに調べなおす。選べなくなったら れんしゅう に戻す
+  useEffect(() => {
+    let alive = true;
+    const check = () => { isVoiceModeAvailable().then(ok => { if (alive) setVoiceOk(ok); }); };
+    check();
+    window.addEventListener('online', check);
+    window.addEventListener('offline', check);
+    return () => {
+      alive = false;
+      window.removeEventListener('online', check);
+      window.removeEventListener('offline', check);
+    };
+  }, []);
+  useEffect(() => {
+    if (voiceOk === false && mode === 'voice') setMode('practice');
+  }, [voiceOk, mode]);
+
   const handleStart = (diff: Difficulty) => {
     // まだ解放していないレベルは、スキルツリーへ案内する
     if (!isDifficultyUnlocked(diff, skills)) {
@@ -60,6 +80,10 @@ const TitleScreen: React.FC<TitleScreenProps> = ({ initialMode = 'practice', eff
   };
 
   const handleMode = (next: Mode) => {
+    if (next === 'voice' && !voiceOk) {
+      audioManager.playCancel();
+      return;
+    }
     audioManager.playSelect();
     setMode(next);
     fxRef.current?.confetti(calm ? 10 : 40);
@@ -86,6 +110,11 @@ const TitleScreen: React.FC<TitleScreenProps> = ({ initialMode = 'practice', eff
   const modes = [
     { id: 'practice' as Mode, label: 'れんしゅうモード', desc: '10もん じっくり', icon: ListChecks, color: 'hx-lime' },
     { id: 'arcade' as Mode, label: 'アーケードモード', desc: '60びょう うちまくれ！', icon: Timer, color: 'hx-red' },
+    {
+      id: 'voice' as Mode, label: 'こえモード', icon: Ear, color: 'hx-cyan',
+      desc: voiceOk === null ? 'じゅんびちゅう…' : !voiceOk ? 'ネットに つないでね' : volume === 'OFF' ? 'おとを だしてね！' : 'きいて うて！',
+      disabled: !voiceOk,
+    },
   ];
 
   return (
@@ -178,23 +207,24 @@ const TitleScreen: React.FC<TitleScreenProps> = ({ initialMode = 'practice', eff
                 <span className="hx-unskew text-neon-yellow text-lg md:text-2xl">① モードを えらぶ</span>
               </div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-8 px-2">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-8 px-2">
               {modes.map(m => {
                 const isActive = mode === m.id;
                 return (
                   <button
                     key={m.id}
                     onClick={() => handleMode(m.id)}
-                    className={`hx-btn ${isActive ? m.color : 'hx-off'} p-3 md:p-4`}
+                    aria-disabled={m.disabled || undefined}
+                    className={`hx-btn ${isActive ? m.color : 'hx-off'} p-3 md:p-4 ${m.disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
                   >
-                    <span className="hx-btn-in gap-4">
-                      <m.icon className="w-10 h-10 md:w-14 md:h-14" strokeWidth={3} />
+                    <span className="hx-btn-in gap-4 md:gap-2 xl:gap-4">
+                      <m.icon className="shrink-0 w-10 h-10 md:w-9 md:h-9 lg:w-12 lg:h-12 xl:w-14 xl:h-14" strokeWidth={3} />
                       <span className="text-left">
-                        <span className={`block text-2xl md:text-4xl whitespace-nowrap ${isActive ? 'hx-sticker' : ''}`}>{m.label}</span>
-                        <span className="block mt-1 text-base md:text-xl whitespace-nowrap">{m.desc}</span>
+                        <span className={`block text-2xl md:text-lg lg:text-2xl xl:text-4xl whitespace-nowrap ${isActive ? 'hx-sticker' : ''}`}>{m.label}</span>
+                        <span className="block mt-1 text-base md:text-sm lg:text-base xl:text-xl whitespace-nowrap">{m.desc}</span>
                       </span>
                       {isActive && (
-                        <span className="ml-2 flex items-center justify-center w-10 h-10 md:w-12 md:h-12 rounded-full bg-neon-ink text-neon-yellow border-4 border-white dopa-throb">
+                        <span className="ml-2 flex md:hidden xl:flex items-center justify-center w-10 h-10 md:w-12 md:h-12 rounded-full bg-neon-ink text-neon-yellow border-4 border-white dopa-throb">
                           <Check strokeWidth={4} />
                         </span>
                       )}

@@ -19,8 +19,8 @@ export enum Difficulty {
   CONVERSATION = 'CONVERSATION'
 }
 
-// 練習モード（10問固定）／アーケードモード（60秒タイムアタック）
-export type Mode = 'practice' | 'arcade';
+// 練習モード（10問固定）／アーケードモード（60秒タイムアタック）／こえモード（10問。問題を読み上げ、文字はすぐ消える）
+export type Mode = 'practice' | 'arcade' | 'voice';
 
 export type Rank = 'C' | 'B' | 'A' | 'S' | 'SS' | 'SSS' | '∞';
 

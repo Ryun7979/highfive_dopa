@@ -59,6 +59,9 @@ const JINGLES: Record<JingleName, JingleDef> = {
 const DUCK_DEPTH_JINGLE = 0.12;
 // プレイ中の短いジングルは、曲のノリを切らないよう少し浅くする
 const DUCK_DEPTH_STINGER = 0.25;
+// こえモードで問題を読んでいるあいだの倍率（曲／効果音）。utils/voiceQuiz.ts
+const VOICE_DUCK_MUSIC = 0.25;
+const VOICE_DUCK_SFX = 0.6;
 
 class AudioManager {
   private ctx: AudioContext | null = null;
@@ -134,9 +137,14 @@ class AudioManager {
       limiter.release.value = 0.12;
       this.masterGain.connect(limiter);
       limiter.connect(this.ctx.destination);
+      // こえモードの読み上げ中に曲と効果音を下げる口（setVoiceDuck）。duckMusic とは別に持つ
+      this.voiceBus = this.ctx.createGain();
+      this.voiceBus.connect(this.masterGain);
+      this.sfxBus = this.ctx.createGain();
+      this.sfxBus.connect(this.masterGain);
       this.musicBus = this.ctx.createGain();
-      this.musicBus.connect(this.masterGain);
-      
+      this.musicBus.connect(this.voiceBus);
+
       // Generate sounds in memory (Procedural Audio)
       this.generateAllSounds();
       // 短いジングルは、いつ鳴ってもよいように先に読んでおく（ランク発表の長いものはリザルトで読む）
@@ -299,7 +307,7 @@ class AudioManager {
         source.detune.value = detune;
       }
       
-      source.connect(this.sfxOut || this.masterGain);
+      source.connect(this.sfxOut || this.sfxIn());
       source.start(0);
     }
   }
@@ -337,12 +345,36 @@ class AudioManager {
   // body の中で鳴らす音を vol 倍にする。duck 秒のあいだ、曲を下げて効果音を前に出す
   private sfxOut: AudioNode | null = null;
   private musicBus: GainNode | null = null;
+  private voiceBus: GainNode | null = null; // 曲の出口（musicBus → voiceBus → masterGain）
+  private sfxBus: GainNode | null = null;   // 効果音・ジングルの出口
+
+  private sfxIn(): AudioNode {
+    return this.sfxBus ?? this.masterGain!;
+  }
+
+  // こえモードで問題を読んでいるあいだ、曲と効果音を下げて声を聞きとりやすくする
+  public setVoiceDuck(on: boolean) {
+    if (!this.ctx || !this.voiceBus || !this.sfxBus) return;
+    const now = this.ctx.currentTime;
+    const ramp = (g: AudioParam, v: number) => {
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(g.value, now);
+      g.linearRampToValueAtTime(v, now + (on ? 0.08 : 0.4));
+    };
+    ramp(this.voiceBus.gain, on ? VOICE_DUCK_MUSIC : 1);
+    ramp(this.sfxBus.gain, on ? VOICE_DUCK_SFX : 1);
+  }
+
+  // ジングルが鳴っているか（こえモードは、鳴り終わるまで読みなおしを待つ）
+  public isJinglePlaying() {
+    return this.jinglesNow.size > 0;
+  }
 
   private boosted(vol: number, duck: number, body: () => void) {
     if (!this.ctx || !this.masterGain) return;
     const out = this.ctx.createGain();
     out.gain.value = vol;
-    out.connect(this.masterGain);
+    out.connect(this.sfxIn());
     this.sfxOut = out;
     try {
       body();
@@ -409,7 +441,7 @@ class AudioManager {
     gain.gain.setValueAtTime(vol, now + Math.max(0, dur - (def.fade ?? 0.2)));
     gain.gain.linearRampToValueAtTime(0, now + dur);
     source.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxIn());
     source.start(now, offset);
     source.stop(now + dur + 0.02);
     const playing = { source, gain };
@@ -498,7 +530,7 @@ class AudioManager {
     gain.gain.linearRampToValueAtTime(vol, start + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
     osc.connect(gain);
-    gain.connect(dest || this.sfxOut || this.masterGain!);
+    gain.connect(dest || this.sfxOut || this.sfxIn());
     osc.start(start);
     osc.stop(start + dur + 0.02);
   }
@@ -523,7 +555,7 @@ class AudioManager {
     gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
     src.connect(biquad);
     biquad.connect(gain);
-    gain.connect(dest || this.sfxOut || this.masterGain!);
+    gain.connect(dest || this.sfxOut || this.sfxIn());
     src.start(start);
     src.stop(start + dur + 0.02);
   }
@@ -814,7 +846,7 @@ class AudioManager {
     if (!ctx || !this.masterGain) return () => {};
     const out = ctx.createGain();
     out.gain.value = 2.4;
-    out.connect(this.masterGain);
+    out.connect(this.sfxIn());
     const t = ctx.currentTime;
     let s = 0;
     while (s < dur) {
@@ -1015,6 +1047,8 @@ class AudioManager {
     this.ctx = null;
     this.masterGain = null;
     this.musicBus = null;
+    this.voiceBus = null;
+    this.sfxBus = null;
   }
 }
 
