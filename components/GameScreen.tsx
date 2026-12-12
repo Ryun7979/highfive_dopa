@@ -11,7 +11,7 @@ import { GaugeFxKind, playGaugeFx } from '../utils/gaugeFx';
 import { ARCADE_SECONDS, AWAKEN_COMBO, COMBO_CUTIN_EVERY, FEVER_GAIN_PER_KEY, FEVER_GAIN_PER_WORD, FEVER_LEVEL_MAX, FEVER_LOW, FEVER_MAX, FEVER_MISS_PENALTY, GAUGE_KEEP_ON_MISS, GAUGE_PER_KEY, GAUGE_PER_WORD, HINT_IDLE_MS, HINT_MISS_COUNT, LUCKY_RATE, REWARD_FEVER_LEVEL, feverDrainPerSec, feverMult, getComboTier, getFeverLevel, keyScore, wordScore } from '../utils/gameRules';
 import { DEFAULT_MODS, GameMods } from '../utils/skills';
 import { createHoldTimer } from '../utils/holdTimer';
-import { VOICE_FIRST_DELAY_MS, VOICE_NEXT_DELAY_MS, VOICE_REPEAT_MS, VOICE_SHOW_MS, speakWord, stopVoice } from '../utils/voiceQuiz';
+import { VOICE_FIRST_DELAY_MS, VOICE_NEXT_DELAY_MS, VOICE_REPEAT_MS, VOICE_REVEAL_MS, speakWord, stopVoice } from '../utils/voiceQuiz';
 import EffectCanvas, { EffectHandle, RAINBOW } from './EffectCanvas';
 import DopaBackground from './DopaBackground';
 import Rabidopa, { RabidopaHandle } from './Rabidopa';
@@ -169,7 +169,7 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
   const nextWordRef = useRef<() => void>(() => {});
   // こえモード（問題を読み上げ、文字はすぐ消える）
   const voice = mode === 'voice';
-  const [textHidden, setTextHidden] = useState(false);
+  const [textHidden, setTextHidden] = useState(voice); // こえモードは最初から文字を隠し、正解で見せる
   const [speaking, setSpeaking] = useState(false);
   const wordDoneRef = useRef(false); // 打ち終えた単語は、次の問題が出るまで読みなおさない
   const fxTimersRef = useRef<number[]>([]);
@@ -570,6 +570,8 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
   const loadWord = useCallback((word: WordDefinition) => {
     setCurrentWord(word);
     wordDoneRef.current = false;
+    // こえモード：新しい問題は、描く前に隠しておく（1コマでも見えないように）
+    if (voice) setTextHidden(true);
     const parsed = parseKanaToMora(word.text, word.romaji);
     if (!parsed) return;
 
@@ -601,7 +603,7 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
     setCurrentMoraIndex(0);
     setTypedMoraInput("");
     updateHintKey(parsed, 0, "");
-  }, [updateHintKey, addPopup, calm, fxScale, shake, zoomPulse, mods.goldenRate]);
+  }, [updateHintKey, addPopup, calm, fxScale, shake, zoomPulse, mods.goldenRate, voice]);
 
   useEffect(() => {
     wordsQueueRef.current = words;
@@ -654,14 +656,13 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
 
   const handleCountEnd = useCallback(() => setCounting(false), []);
 
-  // こえモード：問題が出たら読み上げ、文字は VOICE_SHOW_MS で消す。正解するまで、読み終わるたびに
+  // こえモード：問題が出たら文字を隠して読み上げる。正解するまで、読み終わるたびに
   // VOICE_REPEAT_MS あけて読みなおす。ゲームが止まっているあいだとジングルの最中は待つ
   useEffect(() => {
     if (!voice || !started || !currentWord) return;
-    setTextHidden(false);
+    setTextHidden(true);
     let cancelled = false;
     let timer = 0;
-    const hideTimer = window.setTimeout(() => setTextHidden(true), VOICE_SHOW_MS);
     const text = currentWord.text;
     const schedule = (ms: number) => { timer = window.setTimeout(attempt, ms); };
     const attempt = () => {
@@ -683,7 +684,6 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
     return () => {
       cancelled = true;
       clearTimeout(timer);
-      clearTimeout(hideTimer);
       stopVoice();
       setSpeaking(false);
     };
@@ -892,7 +892,13 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
     const nextMoraIdx = currentMoraIndex + 1;
     if (nextMoraIdx >= moras.length) {
       wordDoneRef.current = true;
-      if (voice) stopVoice();
+      if (voice) {
+        // こえモード：正解したら答えの文字を見せる（ローマ字は全部打ち終えた形で）
+        stopVoice();
+        setTextHidden(false);
+        setCurrentMoraIndex(nextMoraIdx);
+        setTypedMoraInput("");
+      }
       registerWordClear();
       setIsSuccess(true);
       setTimeout(() => {
@@ -903,7 +909,7 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
         }
         setIsSuccess(false);
         nextWord();
-      }, 150);
+      }, voice ? VOICE_REVEAL_MS : 150);
     } else {
       setCurrentMoraIndex(nextMoraIdx);
       if (isLookaheadSkip) {
@@ -1144,7 +1150,7 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
                         style={{ '--chars': currentWord.text.length } as React.CSSProperties}
                       >
                         {voice && textHidden ? (
-                          // こえモード：文字が消えたあとは、スピーカーの絵（読んでいるあいだは光る）
+                          // こえモード：正解するまでは、スピーカーの絵（読んでいるあいだは光る）
                           <Volume2 aria-label="きいて うってね" className={`inline-block w-[1em] h-[1em] ${speaking ? 'text-neon-cyan animate-pulse' : 'text-white/40'}`} strokeWidth={2.5} />
                         ) : currentWord.text}
                       </div>
@@ -1158,7 +1164,7 @@ const GameScreen: React.FC<GameScreenProps> = ({ difficulty, mode, words, onGame
                           const displayString = (idx === currentMoraIndex && candidates.find(c => c.startsWith(input))) || candidates[0];
                           const typedPart = idx < currentMoraIndex ? displayString : input;
                           const rest = idx < currentMoraIndex ? "" : displayString.substring(input.length);
-                          // こえモードで文字が消えたあとは、まだ打っていない所を「・」1つにする（つづりを見せない）
+                          // こえモードで文字を隠しているあいだは、まだ打っていない所を「・」1つにする（つづりを見せない）
                           const untypedPart = voice && textHidden && rest ? "・" : rest;
 
                           return (

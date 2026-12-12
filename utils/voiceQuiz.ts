@@ -5,7 +5,7 @@
 import { audioManager } from './audioManager';
 
 // 数値はここだけで調整する
-export const VOICE_SHOW_MS = 1500;    // 出題の文字を見せておく時間
+export const VOICE_REVEAL_MS = 1000;  // 正解したあと、答えの文字を見せておく時間（そのあと次の問題）
 export const VOICE_REPEAT_MS = 4000;  // 読み終わってから次に読みなおすまでの間
 export const VOICE_FIRST_DELAY_MS = 500; // 1問目は GO!! の音と重ならないよう少し待つ
 export const VOICE_NEXT_DELAY_MS = 250;  // 2問目からは、クリアの音のすぐあと
